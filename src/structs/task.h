@@ -70,7 +70,10 @@ private:
     TaskError error = TaskError::NONE;
     string errorMessage = "";
 
-    static size_t nextId;
+    static size_t& idCounter() {
+        static size_t currentId = 1;
+        return currentId;
+    }
 
     void updateTime() { updated_at = time(nullptr); }
 
@@ -86,7 +89,7 @@ public:
     Task() = default;
 
     Task(TaskType type, const string& payload, int priority)
-        : id(nextId++), type(type), payload(payload), priority(priority),
+        : id(idCounter()++), type(type), payload(payload), priority(priority),
           status(TaskStatus::QUEUED), created_at(time(nullptr)), updated_at(created_at) {}
 
     Task(size_t id, TaskType type, const string& payload, int priority,
@@ -94,8 +97,8 @@ public:
         : id(id), type(type), payload(payload), priority(priority),
           status(status), created_at(cr), updated_at(up), error(err), errorMessage(errMsg) {}
 
-    static size_t getNextId() { return nextId; }
-    static void setNextId(size_t val) { nextId = val; }
+    static size_t getNextId() { return idCounter(); }
+    static void setNextId(size_t val) { idCounter() = val; }
 
     void start() {
         if (status != TaskStatus::QUEUED) 

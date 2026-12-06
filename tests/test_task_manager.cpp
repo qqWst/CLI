@@ -4,11 +4,11 @@
 #include <string>
 #include <stdexcept>
 
-#include "task.h"
-#include "array.h"
-#include "hash_table.h"
-#include "queue.h"
-#include "task_manager.h"
+#include "../src/structs/task.h"
+#include "../src/structs/array.h"
+#include "../src/structs/hash_table.h"
+#include "../src/structs/queue.h"
+#include "../src/task_manager.h"
 
 using namespace std;
 

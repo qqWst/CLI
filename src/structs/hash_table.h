@@ -17,7 +17,11 @@ private:
         h ^= (h >> 16);
         h *= 0x85ebca6b;
         h ^= (h >> 13);
-        return h % cp;
+        return h;
+    }
+
+    size_t getIndex(const K& key, size_t capacity) const {
+        return hash(key) % capacity;
     }
 
     void reHash(size_t newCapacity) {
@@ -25,7 +29,7 @@ private:
         for (size_t i = 0; i < cp; ++i) {
             for (size_t j = 0; j < buckets[i].size(); ++j) {
                 Node item = buckets[i].get(j);
-                size_t newIdx = (static_cast<size_t>(item.key) * 0x85ebca6b) % newCapacity;
+                size_t newIdx = getIndex(item.key, newCapacity);
                 newBuckets[newIdx].push_back(item);
             }
         }
@@ -44,7 +48,7 @@ public:
     }
 
     void insert(const K& key, const V& value) {
-        size_t idx = hash(key);
+        size_t idx = getIndex(key, cp);
         for (size_t i = 0; i < buckets[idx].size(); ++i) {
             if (buckets[idx].get(i).key == key) {
                 buckets[idx].set(i, {key, value});
@@ -53,14 +57,14 @@ public:
         }
         if (static_cast<double>(sz + 1) >= cp * MAX_LOAD_FACTOR) {
             reHash(cp * 2);
-            idx = hash(key);
+            idx = getIndex(key, cp);
         }
         buckets[idx].push_back({key, value});
         sz++;
     }
 
     const V& get(const K& key) const {
-        size_t idx = hash(key);
+        size_t idx = getIndex(key, cp);
         for (size_t i = 0; i < buckets[idx].size(); ++i) {
             if (buckets[idx].get(i).key == key) return buckets[idx].get(i).value;
         }
@@ -68,7 +72,7 @@ public:
     }
 
     bool contains(const K& key) const {
-        size_t idx = hash(key);
+        size_t idx = getIndex(key, cp);
         for (size_t i = 0; i < buckets[idx].size(); ++i) {
             if (buckets[idx].get(i).key == key) return true;
         }

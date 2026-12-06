@@ -50,8 +50,6 @@ void printTaskJson(const Task& t, const string& prefix = "") {
          << prefix << "}";
 }
 
-size_t Task::nextId = 1;
-
 int main(int argc, char* argv[]) {
     if (argc < 2) {
         cerr << "Ошибка: Не указаны параметры запуска.\n";
@@ -231,7 +229,7 @@ int main(int argc, char* argv[]) {
                         << "  \"max_priority\": " << (s.hasWaiting ? to_string(s.maxPriority) : "null") << "\n"
                         << "}\n";
                 } else {
-                    cout << "=== Статистика заданий ===\n"
+                    cout << "Статистика заданий\n"
                         << "Всего:               " << s.total << "\n"
                         << "Ожидают (QUEUED):    " << s.queued << "\n"
                         << "Выполняются (RUNNING):" << s.running << "\n"
