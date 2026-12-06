@@ -1,0 +1,77 @@
+#pragma once
+#include <stdexcept>
+#include "array.h"
+
+template <typename K, typename V>
+class HashTable {
+private:
+    struct Node { K key; V value; };
+    
+    Array<Node>* buckets = nullptr;
+    size_t sz = 0;
+    size_t cp = 0;
+    const double MAX_LOAD_FACTOR = 0.75;
+
+    size_t hash(const K& key) const {
+        size_t h = static_cast<size_t>(key);
+        h ^= (h >> 16);
+        h *= 0x85ebca6b;
+        h ^= (h >> 13);
+        return h % cp;
+    }
+
+    void reHash(size_t newCapacity) {
+        Array<Node>* newBuckets = new Array<Node>[newCapacity];
+        for (size_t i = 0; i < cp; ++i) {
+            for (size_t j = 0; j < buckets[i].size(); ++j) {
+                Node item = buckets[i].get(j);
+                size_t newIdx = (static_cast<size_t>(item.key) * 0x85ebca6b) % newCapacity;
+                newBuckets[newIdx].push_back(item);
+            }
+        }
+        delete[] buckets;
+        buckets = newBuckets;
+        cp = newCapacity;
+    }
+
+public:
+    explicit HashTable(size_t capacity = 16) : sz(0), cp(capacity > 0 ? capacity : 16) {
+        buckets = new Array<Node>[cp];
+    }
+
+    ~HashTable() {
+        delete[] buckets;
+    }
+
+    void insert(const K& key, const V& value) {
+        size_t idx = hash(key);
+        for (size_t i = 0; i < buckets[idx].size(); ++i) {
+            if (buckets[idx].get(i).key == key) {
+                buckets[idx].set(i, {key, value});
+                return;
+            }
+        }
+        if (static_cast<double>(sz + 1) >= cp * MAX_LOAD_FACTOR) {
+            reHash(cp * 2);
+            idx = hash(key);
+        }
+        buckets[idx].push_back({key, value});
+        sz++;
+    }
+
+    const V& get(const K& key) const {
+        size_t idx = hash(key);
+        for (size_t i = 0; i < buckets[idx].size(); ++i) {
+            if (buckets[idx].get(i).key == key) return buckets[idx].get(i).value;
+        }
+        throw std::out_of_range("Ключ не найден");
+    }
+
+    bool contains(const K& key) const {
+        size_t idx = hash(key);
+        for (size_t i = 0; i < buckets[idx].size(); ++i) {
+            if (buckets[idx].get(i).key == key) return true;
+        }
+        return false;
+    }
+};

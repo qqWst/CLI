@@ -1,0 +1,69 @@
+#pragma once
+#include <stdexcept>
+#include "array.h"
+#include "task.h"
+
+template <typename T = Task>
+class PriorityQueue {
+private:
+    Array<T> heap;
+
+    bool hasPriority(const Task& lhs, const Task& rhs) const {
+        if (lhs.getPriority() != rhs.getPriority())
+            return lhs.getPriority() > rhs.getPriority();
+        return lhs.getId() < rhs.getId(); 
+    }
+
+    void swapNodes(size_t i, size_t j) {
+        T temp = heap.get(i);
+        heap.set(i, heap.get(j));
+        heap.set(j, temp);
+    }
+
+    void siftUp(size_t index) {
+        while (index > 0) {
+            size_t parent = (index - 1) / 2;
+            if (hasPriority(heap.get(index), heap.get(parent))) {
+                swapNodes(index, parent);
+                index = parent;
+            } else break;
+        }
+    }
+
+    void siftDown(size_t index) {
+        size_t sz = heap.size();
+        while (true) {
+            size_t left = 2 * index + 1, right = 2 * index + 2, best = index;
+            if (left < sz && hasPriority(heap.get(left), heap.get(best))) best = left;
+            if (right < sz && hasPriority(heap.get(right), heap.get(best))) best = right;
+            if (best == index) break;
+            swapNodes(index, best);
+            index = best;
+        }
+    }
+
+public:
+    PriorityQueue() = default;
+
+    void push(const T& val) {
+        heap.push_back(val);
+        siftUp(heap.size() - 1);
+    }
+
+    const T& nextTask() const {
+        if (heap.size() == 0) throw std::out_of_range("Очередь пуста");
+        return heap.get(0);
+    }
+
+    T pop() {
+        if (heap.size() == 0) throw std::out_of_range("Очередь пуста");
+        T top = heap.get(0);
+        size_t last = heap.size() - 1;
+        swapNodes(0, last);
+        heap.deleteByIndex(last);
+        if (heap.size() > 0) siftDown(0);
+        return top;
+    }
+
+    bool empty() const { return heap.size() == 0; }
+};
