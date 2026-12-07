@@ -46,6 +46,22 @@ public:
         buckets = new Array<Node>[cp];
     }
 
+    HashTable(const HashTable& other)
+        : sz(other.sz), cp(other.cp), rehashCount(other.rehashCount),
+        maxLoadFactor(other.maxLoadFactor) {
+        buckets = new Array<Node>[cp];
+        for (size_t i = 0; i < cp; ++i)
+            for (size_t j = 0; j < other.buckets[i].size(); ++j)
+                buckets[i].push_back(other.buckets[i].get(j));
+    }
+
+    HashTable& operator=(const HashTable& other) {
+        if (this == &other) return *this;
+        HashTable tmp(other);
+        swap(tmp);
+        return *this;
+    }
+
     ~HashTable() {
         delete[] buckets;
     }
