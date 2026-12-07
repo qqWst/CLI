@@ -3,8 +3,9 @@
 #include <cstdio>
 #include <string>
 #include <stdexcept>
+#include <sstream>
 
-#include "../src/structs/task.h"
+#include "../src/structs/queue.h"
 #include "../src/structs/array.h"
 #include "../src/structs/hash_table.h"
 #include "../src/structs/queue.h"
@@ -50,7 +51,7 @@ TEST_F(TaskManagerTest, TaskStateTransitionsAndExceptions) {
     EXPECT_THROW(t.complete(), logic_error);
 }
 
-TEST_F(TaskManagerTest, TaskStringConverters) {
+TEST_F(TaskManagerTest, TaskStringConvertersAndOutput) {
     EXPECT_EQ(typeToString(TaskType::IO), "I/O");
     EXPECT_EQ(typeToString(TaskType::COMPUTE), "COMPUTE");
     EXPECT_EQ(typeToString(TaskType::SYSTEM), "SYSTEM");
@@ -73,10 +74,26 @@ TEST_F(TaskManagerTest, TaskStringConverters) {
     EXPECT_EQ(stringToError("internal_error"), TaskError::INTERNAL_ERROR);
     EXPECT_EQ(stringToError("other"), TaskError::NONE);
 
-    Task t(TaskType::SYSTEM, "data", 5);
-    ostringstream oss;
-    oss << t;
-    EXPECT_FALSE(oss.str().empty());
+    Task t1(TaskType::SYSTEM, "cmd", 5);
+    ostringstream oss1;
+    oss1 << t1;
+    EXPECT_FALSE(oss1.str().empty());
+
+    t1.start();
+    t1.fail("Fatal crash");
+    ostringstream oss2;
+    oss2 << t1;
+    EXPECT_NE(oss2.str().find("Fatal crash"), string::npos);
+}
+
+TEST_F(TaskManagerTest, TaskComparisonOperator) {
+    Task lowPrio(TaskType::IO, "low", 5);
+    Task highPrio(TaskType::IO, "high", 10);
+    Task samePrioLate(TaskType::IO, "same", 5);
+
+    EXPECT_TRUE(lowPrio < highPrio);
+    EXPECT_FALSE(highPrio < lowPrio);
+    EXPECT_TRUE(samePrioLate < lowPrio);
 }
 
 TEST_F(TaskManagerTest, CreateAndGetTask) {
@@ -87,6 +104,8 @@ TEST_F(TaskManagerTest, CreateAndGetTask) {
     const Task& t = tm.getTask(id);
     EXPECT_EQ(t.getId(), 1);
     EXPECT_EQ(t.getType(), TaskType::COMPUTE);
+    EXPECT_EQ(t.getPriority(), 10);
+    EXPECT_EQ(t.getStatus(), TaskStatus::QUEUED);
 
     EXPECT_THROW(tm.getTask(999), out_of_range);
 }
@@ -98,6 +117,7 @@ TEST_F(TaskManagerTest, PriorityOrderAndTieBreaking) {
     tm.createTask(TaskType::COMPUTE, 5, "low_2");
 
     Task out;
+
     ASSERT_TRUE(tm.startNext(out));
     EXPECT_EQ(out.getId(), 2);
 
@@ -118,6 +138,7 @@ TEST_F(TaskManagerTest, CompleteFailCancelOperations) {
 
     tm.cancelTask(id1);
     EXPECT_EQ(tm.getTask(id1).getStatus(), TaskStatus::CANCELLED);
+    EXPECT_THROW(tm.cancelTask(id1), logic_error);
     EXPECT_THROW(tm.cancelTask(999), out_of_range);
 
     Task out;
@@ -125,13 +146,15 @@ TEST_F(TaskManagerTest, CompleteFailCancelOperations) {
     EXPECT_EQ(out.getId(), id3);
     tm.completeTask(id3);
     EXPECT_EQ(tm.getTask(id3).getStatus(), TaskStatus::COMPLETED);
+    EXPECT_THROW(tm.completeTask(id3), logic_error);
     EXPECT_THROW(tm.completeTask(999), out_of_range);
 
     ASSERT_TRUE(tm.startNext(out));
     EXPECT_EQ(out.getId(), id2);
-    tm.failTask(id2, "Fatal error");
+    tm.failTask(id2, "Fatal connection reset");
     EXPECT_EQ(tm.getTask(id2).getStatus(), TaskStatus::FAILED);
-    EXPECT_EQ(tm.getTask(id2).getErrorMessage(), "Fatal error");
+    EXPECT_EQ(tm.getTask(id2).getErrorMessage(), "Fatal connection reset");
+    EXPECT_THROW(tm.failTask(id2, "another"), logic_error);
     EXPECT_THROW(tm.failTask(999, "err"), out_of_range);
 }
 
@@ -185,16 +208,25 @@ TEST_F(TaskManagerTest, PersistenceAndEscaping) {
     {
         TaskManager tm(testFile);
         tm.createTask(TaskType::COMPUTE, 15, "line1\nline2\twith\ttabs");
+        size_t id2 = tm.createTask(TaskType::IO, 5, "simple");
+        
+        Task out;
+        tm.startNext(out);
+        tm.completeTask(out.getId());
     }
 
     {
         TaskManager tm2(testFile);
-        const Task& t = tm2.getTask(1);
-        EXPECT_EQ(t.getPayload(), "line1\nline2\twith\ttabs");
-        EXPECT_EQ(t.getPriority(), 15);
+        Stats s = tm2.getStats();
+        EXPECT_EQ(s.total, 2);
+        EXPECT_EQ(s.completed, 1);
+        EXPECT_EQ(s.queued, 1);
 
-        size_t id2 = tm2.createTask(TaskType::IO, 5, "next");
-        EXPECT_EQ(id2, 2);
+        const Task& t1 = tm2.getTask(1);
+        EXPECT_EQ(t1.getPayload(), "line1\nline2\twith\ttabs");
+
+        size_t id3 = tm2.createTask(TaskType::SYSTEM, 1, "new_task");
+        EXPECT_EQ(id3, 3);
     }
 }
 
@@ -215,6 +247,13 @@ TEST_F(TaskManagerTest, CorruptedFileDetection) {
         ofstream out(testFile);
         out << "TASKCTL_V1 2 1\n";
         out << "1\tONLY_ONE_COLUMN\n";
+    }
+    EXPECT_THROW(TaskManager tm(testFile), runtime_error);
+
+    {
+        ofstream out(testFile);
+        out << "TASKCTL_V1 2 1\n";
+        out << "INVALID_ID\tIO\t1\tQUEUED\t100\t100\t0\tpayload\t\n";
     }
     EXPECT_THROW(TaskManager tm(testFile), runtime_error);
 }
@@ -241,6 +280,10 @@ TEST_F(TaskManagerTest, ArrayOperations) {
     Array<int> copy = arr;
     EXPECT_EQ(copy.size(), arr.size());
     EXPECT_EQ(copy.get(0), arr.get(0));
+
+    Array<int> assigned;
+    assigned = copy;
+    EXPECT_EQ(assigned.size(), copy.size());
 }
 
 TEST_F(TaskManagerTest, HashTableOperationsAndRehash) {
@@ -257,6 +300,9 @@ TEST_F(TaskManagerTest, HashTableOperationsAndRehash) {
 
     ht.insert(5, "updated");
     EXPECT_EQ(ht.get(5), "updated");
+
+    HashTable<size_t, string> htCopy = ht;
+    EXPECT_EQ(htCopy.get(5), "updated");
 }
 
 TEST_F(TaskManagerTest, PriorityQueueExceptions) {
