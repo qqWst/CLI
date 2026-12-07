@@ -12,6 +12,9 @@ private:
     size_t cp = 0;
     const double MAX_LOAD_FACTOR = 0.75;
 
+    size_t rehashCount = 0;
+    double maxLoadFactor = 0.0;
+
     size_t hash(const K& key) const {
         size_t h = static_cast<size_t>(key);
         h ^= (h >> 16);
@@ -55,10 +58,15 @@ public:
                 return;
             }
         }
-        if (static_cast<double>(sz + 1) >= cp * MAX_LOAD_FACTOR) {
+        double currentLF = static_cast<double>(sz + 1) / cp;
+        if (currentLF > maxLoadFactor) maxLoadFactor = currentLF;
+
+        if (currentLF >= MAX_LOAD_FACTOR) {
+            rehashCount++;
             reHash(cp * 2);
             idx = getIndex(key, cp);
         }
+
         buckets[idx].push_back({key, value});
         sz++;
     }
@@ -78,4 +86,7 @@ public:
         }
         return false;
     }
+
+    size_t getRehashCount() const { return rehashCount; }
+    double getMaxLoadFactor() const { return maxLoadFactor; }
 };

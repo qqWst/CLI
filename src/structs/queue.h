@@ -33,7 +33,9 @@ private:
     void siftDown(size_t index) {
         size_t sz = heap.size();
         while (true) {
-            size_t left = 2 * index + 1, right = 2 * index + 2, best = index;
+            size_t left = 2 * index + 1;
+            size_t right = 2 * index + 2;
+            size_t best = index;
             if (left < sz && hasPriority(heap.get(left), heap.get(best))) best = left;
             if (right < sz && hasPriority(heap.get(right), heap.get(best))) best = right;
             if (best == index) break;

@@ -147,14 +147,16 @@ public:
     TaskError getError() const { return error; }
     string getErrorMessage() const { return errorMessage; }
 
-    friend ostream& operator<<(ostream& os, const Task& t) {
-        os << "Задание #" << t.id << " [" << statusToString(t.status) << "]"
-           << " Тип: " << typeToString(t.type) << " Приоритет: " << t.priority << "\n"
-           << "Данные: " << t.payload << "\n"
-           << "Создано: " << formatTime(t.created_at) << " | Изменено: " << formatTime(t.updated_at);
-        if (t.status == TaskStatus::FAILED) {
-            os << "\nОшибка: " << t.errorMessage;
-        }
-        return os;
-    }
+    friend ostream& operator<<(ostream& os, const Task& t);
 };
+
+ostream& operator<<(ostream& os, const Task& t) {
+    os << "Задание #" << t.id << " [" << statusToString(t.status) << "]"
+        << " Тип: " << typeToString(t.type) << " Приоритет: " << t.priority << "\n"
+        << "Данные: " << t.payload << "\n"
+        << "Создано: " << Task::formatTime(t.created_at) << " | Изменено: " << Task::formatTime(t.updated_at);
+    if (t.status == TaskStatus::FAILED) {
+        os << "\nОшибка: " << t.errorMessage;
+    }
+    return os;
+}

@@ -23,6 +23,8 @@ private:
     PriorityQueue<Task> queue;
     string dataFilePath;
 
+    bool autoSaveEnabled = true;
+
     void cleanStaleQueueTop() {
         while (!queue.empty()) {
             size_t pos = index.get(queue.nextTask().getId());
@@ -115,6 +117,8 @@ public:
     }
 
     void save() const {
+        if (!autoSaveEnabled) return;
+
         string tmpPath = dataFilePath + ".tmp";
         ofstream out(tmpPath, ios::trunc);
         if (!out.is_open()) throw runtime_error("Не удалось открыть файл для записи: " + tmpPath);
@@ -183,16 +187,20 @@ public:
         updateTask(id, [](Task& t) { t.cancel(); });
     }
 
+    void setAutoSave(bool enable) { autoSaveEnabled = enable; }
+    size_t getRehashCount() const { return index.getRehashCount(); }
+    double getMaxLoadFactor() const { return index.getMaxLoadFactor(); }
+
     Stats getStats() {
         cleanStaleQueueTop();
         Stats st;
         st.total = storage.size();
         for (size_t i = 0; i < storage.size(); ++i) {
             switch (storage.get(i).getStatus()) {
-                case TaskStatus::QUEUED:    st.queued++; break;
-                case TaskStatus::RUNNING:   st.running++; break;
+                case TaskStatus::QUEUED: st.queued++; break;
+                case TaskStatus::RUNNING: st.running++; break;
                 case TaskStatus::COMPLETED: st.completed++; break;
-                case TaskStatus::FAILED:    st.failed++; break;
+                case TaskStatus::FAILED: st.failed++; break;
                 case TaskStatus::CANCELLED: st.cancelled++; break;
             }
         }
