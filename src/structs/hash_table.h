@@ -103,6 +103,18 @@ public:
         return false;
     }
 
+    bool erase(const K& key) {
+        size_t idx = getIndex(key, cp);
+        for (size_t i = 0; i < buckets[idx].size(); ++i) {
+            if (buckets[idx].get(i).key == key) {
+                buckets[idx].deleteByIndex(i);
+                --sz;
+                return true;
+            }
+        }
+        return false;
+    }
+
     size_t getRehashCount() const { return rehashCount; }
     double getMaxLoadFactor() const { return maxLoadFactor; }
 };
