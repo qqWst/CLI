@@ -1,17 +1,19 @@
 #pragma once
-#include <iostream>
+
+#include <atomic>
 #include <ctime>
-#include <string>
-#include <stdexcept>
-#include <sstream>
 #include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+#include <string>
 
 using namespace std;
 
 enum class TaskType { IO, COMPUTE, SYSTEM, NONE };
 
 inline string typeToString(TaskType type) {
-    switch(type) {
+    switch (type) {
         case TaskType::IO: return "I/O";
         case TaskType::COMPUTE: return "COMPUTE";
         case TaskType::SYSTEM: return "SYSTEM";
@@ -29,20 +31,20 @@ inline TaskType stringToType(const string& str) {
 enum class TaskStatus { QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED };
 
 inline string statusToString(TaskStatus status) {
-    switch(status) {
-        case TaskStatus::QUEUED:    return "QUEUED";
-        case TaskStatus::RUNNING:   return "RUNNING";
+    switch (status) {
+        case TaskStatus::QUEUED: return "QUEUED";
+        case TaskStatus::RUNNING: return "RUNNING";
         case TaskStatus::COMPLETED: return "COMPLETED";
-        case TaskStatus::FAILED:    return "FAILED";
+        case TaskStatus::FAILED: return "FAILED";
         case TaskStatus::CANCELLED: return "CANCELLED";
-        default:                    return "UNKNOWN";
+        default: return "UNKNOWN";
     }
 }
 
 inline TaskStatus stringToStatus(const string& str) {
-    if (str == "RUNNING")   return TaskStatus::RUNNING;
+    if (str == "RUNNING") return TaskStatus::RUNNING;
     if (str == "COMPLETED") return TaskStatus::COMPLETED;
-    if (str == "FAILED")    return TaskStatus::FAILED;
+    if (str == "FAILED") return TaskStatus::FAILED;
     if (str == "CANCELLED") return TaskStatus::CANCELLED;
     return TaskStatus::QUEUED;
 }
@@ -50,28 +52,27 @@ inline TaskStatus stringToStatus(const string& str) {
 enum class TaskError { NONE, INTERNAL_ERROR };
 
 inline string errorToString(TaskError error) {
-    return (error == TaskError::INTERNAL_ERROR) ? "internal_error" : "NONE";
+    return error == TaskError::INTERNAL_ERROR ? "internal_error" : "NONE";
 }
 
 inline TaskError stringToError(const string& str) {
-    if (str == "internal_error") return TaskError::INTERNAL_ERROR;
-    return TaskError::NONE;
+    return str == "internal_error" ? TaskError::INTERNAL_ERROR : TaskError::NONE;
 }
 
 class Task {
 private:
     size_t id = 0;
-    TaskType type = TaskType::NONE;
+    string typeName = "NONE";
     string payload;
     int priority = 0;
     TaskStatus status = TaskStatus::QUEUED;
     time_t created_at = 0;
     time_t updated_at = 0;
     TaskError error = TaskError::NONE;
-    string errorMessage = "";
+    string errorMessage;
 
-    static size_t& idCounter() {
-        static size_t currentId = 1;
+    static atomic<size_t>& idCounter() {
+        static atomic<size_t> currentId{1};
         return currentId;
     }
 
@@ -79,84 +80,103 @@ private:
 
     static string formatTime(time_t rawTime) {
         if (rawTime == 0) return "N/A";
-        tm* t = localtime(&rawTime);
-        ostringstream oss;
-        oss << put_time(t, "%Y-%m-%d %H:%M:%S");
-        return oss.str();
+        tm* timeParts = localtime(&rawTime);
+        if (timeParts == nullptr) return "N/A";
+        ostringstream output;
+        output << put_time(timeParts, "%Y-%m-%d %H:%M:%S");
+        return output.str();
     }
 
 public:
     Task() = default;
 
-    Task(TaskType type, const string& payload, int priority)
-        : id(idCounter()++), type(type), payload(payload), priority(priority),
-          status(TaskStatus::QUEUED), created_at(time(nullptr)), updated_at(created_at) {}
+    Task(TaskType taskType, const string& taskPayload, int taskPriority)
+        : Task(typeToString(taskType), taskPayload, taskPriority) {}
 
-    Task(size_t id, TaskType type, const string& payload, int priority,
-         TaskStatus status, time_t cr, time_t up, TaskError err, const string& errMsg)
-        : id(id), type(type), payload(payload), priority(priority),
-          status(status), created_at(cr), updated_at(up), error(err), errorMessage(errMsg) {}
+    // The network protocol permits task types beyond the original enum.
+    // Keep the exact name so values such as "email" survive a restart.
+    Task(const string& taskType, const string& taskPayload, int taskPriority)
+        : id(idCounter().fetch_add(1)), typeName(taskType), payload(taskPayload),
+          priority(taskPriority), status(TaskStatus::QUEUED),
+          created_at(time(nullptr)), updated_at(created_at) {}
 
-    static size_t getNextId() { return idCounter(); }
-    static void setNextId(size_t val) { idCounter() = val; }
+    Task(size_t taskId, TaskType taskType, const string& taskPayload,
+         int taskPriority, TaskStatus taskStatus, time_t created,
+         time_t updated, TaskError taskError, const string& errorText)
+        : Task(taskId, typeToString(taskType), taskPayload, taskPriority,
+               taskStatus, created, updated, taskError, errorText) {}
+
+    Task(size_t taskId, const string& taskType, const string& taskPayload,
+         int taskPriority, TaskStatus taskStatus, time_t created,
+         time_t updated, TaskError taskError, const string& errorText)
+        : id(taskId), typeName(taskType), payload(taskPayload),
+          priority(taskPriority), status(taskStatus), created_at(created),
+          updated_at(updated), error(taskError), errorMessage(errorText) {}
+
+    static size_t getNextId() { return idCounter().load(); }
+    static void setNextId(size_t value) { idCounter().store(value); }
 
     void start() {
-        if (status != TaskStatus::QUEUED) 
+        if (status != TaskStatus::QUEUED) {
             throw logic_error("Старт возможен только из состояния QUEUED.");
+        }
         status = TaskStatus::RUNNING;
         updateTime();
     }
 
     void complete() {
-        if (status != TaskStatus::RUNNING) 
+        if (status != TaskStatus::RUNNING) {
             throw logic_error("Завершение возможно только из состояния RUNNING.");
+        }
         status = TaskStatus::COMPLETED;
         updateTime();
     }
 
     void cancel() {
-        if (status != TaskStatus::QUEUED) 
+        if (status != TaskStatus::QUEUED) {
             throw logic_error("Отмена возможна только из состояния QUEUED.");
+        }
         status = TaskStatus::CANCELLED;
         updateTime();
     }
 
-    void fail(const string& msg, TaskError err = TaskError::INTERNAL_ERROR) {
-        if (status != TaskStatus::RUNNING) 
+    void fail(const string& message, TaskError taskError = TaskError::INTERNAL_ERROR) {
+        if (status != TaskStatus::RUNNING) {
             throw logic_error("Ошибка возможна только из состояния RUNNING.");
+        }
         status = TaskStatus::FAILED;
-        error = err;
-        errorMessage = msg;
+        error = taskError;
+        errorMessage = message;
         updateTime();
     }
 
     bool operator<(const Task& other) const {
-        if (priority != other.priority) {
-            return priority < other.priority;
-        }
+        if (priority != other.priority) return priority < other.priority;
         return id > other.id;
     }
 
     size_t getId() const { return id; }
-    TaskType getType() const { return type; }
-    string getPayload() const { return payload; }
+    TaskType getType() const { return stringToType(typeName); }
+    const string& getTypeName() const { return typeName; }
+    const string& getPayload() const { return payload; }
     int getPriority() const { return priority; }
     TaskStatus getStatus() const { return status; }
     time_t getCreatedAt() const { return created_at; }
     time_t getUpdatedAt() const { return updated_at; }
     TaskError getError() const { return error; }
-    string getErrorMessage() const { return errorMessage; }
+    const string& getErrorMessage() const { return errorMessage; }
 
-    friend ostream& operator<<(ostream& os, const Task& t);
+    friend ostream& operator<<(ostream& output, const Task& task);
 };
 
-ostream& operator<<(ostream& os, const Task& t) {
-    os << "Задание #" << t.id << " [" << statusToString(t.status) << "]"
-        << " Тип: " << typeToString(t.type) << " Приоритет: " << t.priority << "\n"
-        << "Данные: " << t.payload << "\n"
-        << "Создано: " << Task::formatTime(t.created_at) << " | Изменено: " << Task::formatTime(t.updated_at);
-    if (t.status == TaskStatus::FAILED) {
-        os << "\nОшибка: " << t.errorMessage;
+inline ostream& operator<<(ostream& output, const Task& task) {
+    output << "Задание #" << task.id << " [" << statusToString(task.status) << "]"
+           << " Тип: " << task.typeName << " Приоритет: " << task.priority << "\n"
+           << "Данные: " << task.payload << "\n"
+           << "Создано: " << Task::formatTime(task.created_at)
+           << " | Изменено: " << Task::formatTime(task.updated_at);
+    if (task.status == TaskStatus::FAILED) {
+        output << "\nОшибка: " << task.errorMessage;
     }
-    return os;
+    return output;
 }

@@ -67,5 +67,23 @@ public:
         return top;
     }
 
+    bool removeById(size_t id) {
+        for (size_t index = 0; index < heap.size(); ++index) {
+            if (heap.get(index).getId() != id) continue;
+
+            const size_t last = heap.size() - 1;
+            if (index != last) swapNodes(index, last);
+            heap.deleteByIndex(last);
+            if (index < heap.size()) {
+                if (index > 0 && hasPriority(heap.get(index), heap.get((index - 1) / 2)))
+                    siftUp(index);
+                else
+                    siftDown(index);
+            }
+            return true;
+        }
+        return false;
+    }
+
     bool empty() const { return heap.size() == 0; }
 };
