@@ -1,0 +1,6 @@
+/build/
+/tasks.db
+/tasks.db.tmp
+/test_tasks.dat
+/test_tasks.dat.tmp
+/benchmark_temp.dat

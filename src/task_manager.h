@@ -1,7 +1,14 @@
 #pragma once
-#include <fstream>
-#include <sstream>
+
+#include <algorithm>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+
 #include "structs/array.h"
 #include "structs/hash_table.h"
 #include "structs/queue.h"
@@ -10,7 +17,12 @@
 using namespace std;
 
 struct Stats {
-    size_t total = 0, queued = 0, running = 0, completed = 0, failed = 0, cancelled = 0;
+    size_t total = 0;
+    size_t queued = 0;
+    size_t running = 0;
+    size_t completed = 0;
+    size_t failed = 0;
+    size_t cancelled = 0;
     size_t queueSize = 0;
     int maxPriority = 0;
     bool hasWaiting = false;
@@ -22,193 +34,249 @@ private:
     HashTable<size_t, size_t> index;
     PriorityQueue<Task> queue;
     string dataFilePath;
-
     bool autoSaveEnabled = true;
 
-    void cleanStaleQueueTop() {
-        while (!queue.empty()) {
-            size_t pos = index.get(queue.nextTask().getId());
-            if (storage.get(pos).getStatus() != TaskStatus::QUEUED) {
-                queue.pop();
-            } else {
-                break;
-            }
+    static string escape(const string& text) {
+        string result;
+        for (char c : text) {
+            if (c == '\\') result += "\\\\";
+            else if (c == '\t') result += "\\t";
+            else if (c == '\n') result += "\\n";
+            else if (c == '\r') result += "\\r";
+            else result += c;
         }
+        return result;
     }
 
-    size_t getPos(size_t id) const {
-        if (!index.contains(id)) throw out_of_range("Задание #" + to_string(id) + " не найдено.");
+    static string unescape(const string& text) {
+        string result;
+        for (size_t i = 0; i < text.size(); ++i) {
+            if (text[i] != '\\' || i + 1 == text.size()) {
+                result += text[i];
+                continue;
+            }
+
+            const char code = text[++i];
+            if (code == '\\') result += '\\';
+            else if (code == 't') result += '\t';
+            else if (code == 'n') result += '\n';
+            else if (code == 'r') result += '\r';
+            else {
+                result += '\\';
+                result += code;
+            }
+        }
+        return result;
+    }
+
+    size_t position(size_t id) const {
+        if (!index.contains(id))
+            throw out_of_range("Задание #" + to_string(id) + " не найдено.");
         return index.get(id);
     }
 
-    template <typename Func>
-    void updateTask(size_t id, Func action) {
-        size_t pos = getPos(id);
-        Task t = storage.get(pos);
-        action(t);
-        storage.set(pos, t);
-        save();
+    void saveUpdatedTask(size_t pos, const Task& updated) {
+        const Task old = storage.get(pos);
+        storage.set(pos, updated);
+        try {
+            save();
+        } catch (...) {
+            storage.set(pos, old);
+            throw;
+        }
     }
 
-    static string escape(const string& s) {
-        string res;
-        for (char c : s) {
-            if (c == '\t') res += "\\t";
-            else if (c == '\n') res += "\\n";
-            else res += c;
+    void cleanQueue() {
+        while (!queue.empty()) {
+            const size_t pos = position(queue.nextTask().getId());
+            if (storage.get(pos).getStatus() == TaskStatus::QUEUED) return;
+            queue.pop();
         }
-        return res;
-    }
-
-    static string unescape(const string& s) {
-        string res;
-        for (size_t i = 0; i < s.size(); ++i) {
-            if (s[i] == '\\' && i + 1 < s.size()) {
-                if (s[i + 1] == 't') { res += '\t'; ++i; continue; }
-                if (s[i + 1] == 'n') { res += '\n'; ++i; continue; }
-            }
-            res += s[i];
-        }
-        return res;
     }
 
 public:
-    explicit TaskManager(const string& filePath) : dataFilePath(filePath) {
-        load();
-    }
+    explicit TaskManager(const string& path) : dataFilePath(path) { load(); }
 
     void load() {
-        ifstream in(dataFilePath);
-        if (!in.is_open()) return;
-
-        string header, line;
-        size_t nextId = 1, count = 0;
-        if (!(in >> header >> nextId >> count) || header != "TASKCTL_V1") {
-            throw runtime_error("Файл поврежден или имеет неверную версию формата.");
-        }
-        getline(in, line);
-
-        try {
-            for (size_t i = 0; i < count; ++i) {
-                if (!getline(in, line)) throw runtime_error("Неожиданный конец файла.");
-                stringstream ss(line);
-                string id, type, prio, st, cr, up, err, payload, errMsg;
-
-                if (!getline(ss, id, '\t') || !getline(ss, type, '\t') ||
-                    !getline(ss, prio, '\t') || !getline(ss, st, '\t') ||
-                    !getline(ss, cr, '\t') || !getline(ss, up, '\t') ||
-                    !getline(ss, err, '\t') || !getline(ss, payload, '\t')) {
-                    throw runtime_error("Нарушена структура записи.");
-                }
-                getline(ss, errMsg, '\t');
-
-                Task t(stoull(id), stringToType(type), unescape(payload),
-                       stoi(prio), stringToStatus(st), stoll(cr), stoll(up),
-                       static_cast<TaskError>(stoi(err)), unescape(errMsg));
-
-                index.insert(t.getId(), storage.size());
-                storage.push_back(t);
-                if (t.getStatus() == TaskStatus::QUEUED) queue.push(t);
+        ifstream input(dataFilePath);
+        if (!input) {
+            error_code error;
+            if (!filesystem::exists(dataFilePath, error) && !error) {
+                Task::setNextId(1);
+                return;
             }
-        } catch (...) {
-            throw runtime_error("Файл данных поврежден: ошибка чтения записей.");
+            throw runtime_error("Не удалось открыть файл данных: " + dataFilePath);
         }
+
+        string format;
+        size_t nextId = 1;
+        size_t count = 0;
+        if (!(input >> format >> nextId >> count) || format != "TASKCTL_V1")
+            throw runtime_error("Файл данных поврежден или имеет неизвестный формат.");
+
+        string line;
+        getline(input, line);  // Finish the header line.
+        size_t largestId = 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (!getline(input, line))
+                throw runtime_error("Файл данных обрывается посреди списка заданий.");
+            try {
+                stringstream fields(line);
+                string id, type, priority, status, created, updated, error;
+                string payload, message;
+                if (!getline(fields, id, '\t') || !getline(fields, type, '\t') ||
+                    !getline(fields, priority, '\t') || !getline(fields, status, '\t') ||
+                    !getline(fields, created, '\t') || !getline(fields, updated, '\t') ||
+                    !getline(fields, error, '\t') || !getline(fields, payload, '\t'))
+                    throw runtime_error("invalid record");
+                getline(fields, message, '\t');
+
+                const unsigned long long rawId = stoull(id);
+                if (rawId == 0 || rawId > numeric_limits<size_t>::max())
+                    throw runtime_error("invalid ID");
+                Task task(static_cast<size_t>(rawId), unescape(type),
+                          unescape(payload), stoi(priority), stringToStatus(status),
+                          stoll(created), stoll(updated),
+                          static_cast<TaskError>(stoi(error)), unescape(message));
+                if (index.contains(task.getId())) throw runtime_error("duplicate ID");
+
+                index.insert(task.getId(), storage.size());
+                storage.push_back(task);
+                if (task.getStatus() == TaskStatus::QUEUED) queue.push(task);
+                largestId = max(largestId, task.getId());
+            } catch (const exception&) {
+                throw runtime_error("Файл данных содержит поврежденную запись.");
+            }
+        }
+
+        if (nextId == 0 || nextId <= largestId)
+            throw runtime_error("Файл данных содержит некорректный следующий ID.");
         Task::setNextId(nextId);
     }
 
     void save() const {
         if (!autoSaveEnabled) return;
 
-        string tmpPath = dataFilePath + ".tmp";
-        ofstream out(tmpPath, ios::trunc);
-        if (!out.is_open()) throw runtime_error("Не удалось открыть файл для записи: " + tmpPath);
+        const string temporary = dataFilePath + ".tmp";
+        ofstream output(temporary, ios::trunc);
+        if (!output) throw runtime_error("Не удалось записать файл: " + temporary);
 
-        out << "TASKCTL_V1 " << Task::getNextId() << " " << storage.size() << "\n";
+        output << "TASKCTL_V1 " << Task::getNextId() << ' ' << storage.size() << '\n';
         for (size_t i = 0; i < storage.size(); ++i) {
-            const Task& t = storage.get(i);
-            out << t.getId() << "\t" << typeToString(t.getType()) << "\t"
-                << t.getPriority() << "\t" << statusToString(t.getStatus()) << "\t"
-                << t.getCreatedAt() << "\t" << t.getUpdatedAt() << "\t"
-                << static_cast<int>(t.getError()) << "\t"
-                << escape(t.getPayload()) << "\t" << escape(t.getErrorMessage()) << "\n";
+            const Task& task = storage.get(i);
+            output << task.getId() << '\t' << escape(task.getTypeName()) << '\t'
+                   << task.getPriority() << '\t' << statusToString(task.getStatus())
+                   << '\t' << task.getCreatedAt() << '\t' << task.getUpdatedAt()
+                   << '\t' << static_cast<int>(task.getError()) << '\t'
+                   << escape(task.getPayload()) << '\t'
+                   << escape(task.getErrorMessage()) << '\n';
         }
-        out.close();
+        output.close();
+        if (!output) throw runtime_error("Не удалось завершить запись файла данных.");
 
-        std::remove(dataFilePath.c_str());
-        if (std::rename(tmpPath.c_str(), dataFilePath.c_str()) != 0) {
-            throw runtime_error("Ошибка при атомарном переименовании файла.");
-        }
+        if (rename(temporary.c_str(), dataFilePath.c_str()) != 0)
+            throw runtime_error("Не удалось заменить файл данных.");
     }
 
     size_t createTask(TaskType type, int priority, const string& payload) {
-        Task t(type, payload, priority);
-        index.insert(t.getId(), storage.size());
-        storage.push_back(t);
-        queue.push(t);
-        save();
-        return t.getId();
+        return createTask(typeToString(type), priority, payload);
     }
 
-    const Task& getTask(size_t id) const {
-        return storage.get(getPos(id));
+    size_t createTask(const string& type, int priority, const string& payload) {
+        Task task(type, payload, priority);
+        bool stored = false;
+        bool queued = false;
+        try {
+            index.insert(task.getId(), storage.size());
+            storage.push_back(task);
+            stored = true;
+            queue.push(task);
+            queued = true;
+            save();
+        } catch (...) {
+            if (queued) queue.removeById(task.getId());
+            if (stored) storage.deleteByIndex(storage.size() - 1);
+            index.erase(task.getId());
+            throw;
+        }
+        return task.getId();
     }
 
-    Array<Task> listTasks(bool filter = false, TaskStatus status = TaskStatus::QUEUED) const {
+    const Task& getTask(size_t id) const { return storage.get(position(id)); }
+
+    Array<Task> listTasks(bool filter = false,
+                          TaskStatus status = TaskStatus::QUEUED) const {
         Array<Task> result;
         for (size_t i = 0; i < storage.size(); ++i) {
-            const Task& t = storage.get(i);
-            if (!filter || t.getStatus() == status) result.push_back(t);
+            const Task& task = storage.get(i);
+            if (!filter || task.getStatus() == status) result.push_back(task);
         }
         return result;
     }
 
-    bool startNext(Task& outTask) {
-        cleanStaleQueueTop();
+    bool startNext(Task& result) {
+        cleanQueue();
         if (queue.empty()) return false;
 
-        size_t pos = index.get(queue.pop().getId());
-        Task t = storage.get(pos);
-        t.start();
-        storage.set(pos, t);
-        save();
-        outTask = t;
+        const Task queued = queue.pop();
+        const size_t pos = position(queued.getId());
+        try {
+            Task started = storage.get(pos);
+            started.start();
+            storage.set(pos, started);
+            result = started;
+            save();
+        } catch (...) {
+            storage.set(pos, queued);
+            queue.push(queued);
+            throw;
+        }
         return true;
     }
 
     void completeTask(size_t id) {
-        updateTask(id, [](Task& t) { t.complete(); });
+        const size_t pos = position(id);
+        Task task = storage.get(pos);
+        task.complete();
+        saveUpdatedTask(pos, task);
     }
 
-    void failTask(size_t id, const string& errorText) {
-        updateTask(id, [&](Task& t) { t.fail(errorText, stringToError(errorText)); });
+    void failTask(size_t id, const string& message) {
+        const size_t pos = position(id);
+        Task task = storage.get(pos);
+        task.fail(message, stringToError(message));
+        saveUpdatedTask(pos, task);
     }
 
     void cancelTask(size_t id) {
-        updateTask(id, [](Task& t) { t.cancel(); });
+        const size_t pos = position(id);
+        Task task = storage.get(pos);
+        task.cancel();
+        saveUpdatedTask(pos, task);
     }
-
-    void setAutoSave(bool enable) { autoSaveEnabled = enable; }
-    size_t getRehashCount() const { return index.getRehashCount(); }
-    double getMaxLoadFactor() const { return index.getMaxLoadFactor(); }
 
     Stats getStats() {
-        cleanStaleQueueTop();
-        Stats st;
-        st.total = storage.size();
+        cleanQueue();
+        Stats stats;
+        stats.total = storage.size();
         for (size_t i = 0; i < storage.size(); ++i) {
             switch (storage.get(i).getStatus()) {
-                case TaskStatus::QUEUED: st.queued++; break;
-                case TaskStatus::RUNNING: st.running++; break;
-                case TaskStatus::COMPLETED: st.completed++; break;
-                case TaskStatus::FAILED: st.failed++; break;
-                case TaskStatus::CANCELLED: st.cancelled++; break;
+                case TaskStatus::QUEUED: ++stats.queued; break;
+                case TaskStatus::RUNNING: ++stats.running; break;
+                case TaskStatus::COMPLETED: ++stats.completed; break;
+                case TaskStatus::FAILED: ++stats.failed; break;
+                case TaskStatus::CANCELLED: ++stats.cancelled; break;
             }
         }
-        st.queueSize = st.queued;
+        stats.queueSize = stats.queued;
         if (!queue.empty()) {
-            st.hasWaiting = true;
-            st.maxPriority = queue.nextTask().getPriority();
+            stats.hasWaiting = true;
+            stats.maxPriority = queue.nextTask().getPriority();
         }
-        return st;
+        return stats;
     }
+
+    void setAutoSave(bool enabled) { autoSaveEnabled = enabled; }
+    size_t getRehashCount() const { return index.getRehashCount(); }
+    double getMaxLoadFactor() const { return index.getMaxLoadFactor(); }
 };
