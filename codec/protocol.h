@@ -105,9 +105,7 @@ public:
     bool boolean();
     std::string shortString();
     std::string longString();
-    std::vector<std::uint8_t> raw(std::size_t length);
     void finish() const;
-    std::size_t remaining() const noexcept;
 
 private:
     std::string text(std::size_t length);

@@ -301,7 +301,9 @@ def test_open_server(server_binary, client_binary, workdir):
         )
         slow.close()
         require(parallel_ping.returncode == 0 and "pong" in parallel_ping.stdout,
-                "slow partial-frame client blocked other clients")
+                "slow partial-frame client blocked other clients: code=" +
+                str(parallel_ping.returncode) + " stdout=" + parallel_ping.stdout +
+                " stderr=" + parallel_ping.stderr)
 
         # A normal request frame is fragmented across header and payload too.
         first_payload = "Привет, сеть!\nUTF-8: 🌍"

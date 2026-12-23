@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -9,15 +8,6 @@
 
 namespace taskctl {
 namespace client {
-
-class RemoteError : public std::runtime_error {
-public:
-    RemoteError(protocol::ErrorCode code, const std::string& message);
-    protocol::ErrorCode code() const noexcept;
-
-private:
-    protocol::ErrorCode code_;
-};
 
 class ClientConnection {
 public:

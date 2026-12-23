@@ -171,22 +171,10 @@ std::string Reader::longString() {
     return text(u32());
 }
 
-std::vector<std::uint8_t> Reader::raw(std::size_t length) {
-    require(length);
-    const auto begin = bytes_.begin() + static_cast<std::ptrdiff_t>(position_);
-    position_ += length;
-    return std::vector<std::uint8_t>(begin,
-                                     begin + static_cast<std::ptrdiff_t>(length));
-}
-
 void Reader::finish() const {
     if (position_ != bytes_.size()) {
         malformed(malformedCode_, "Payload contains unexpected trailing bytes.");
     }
-}
-
-std::size_t Reader::remaining() const noexcept {
-    return bytes_.size() - position_;
 }
 
 Header decodeHeader(const std::uint8_t* bytes, std::size_t length) {

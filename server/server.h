@@ -1,9 +1,7 @@
 #pragma once
 
-#include <atomic>
 #include <csignal>
 #include <cstdint>
-#include <memory>
 #include <mutex>
 #include <set>
 #include <string>
@@ -16,11 +14,7 @@
 namespace taskctl {
 namespace server {
 
-enum class LogLevel {
-    ERROR = 0,
-    INFO = 1,
-    DEBUG = 2
-};
+enum class LogLevel { ERROR, INFO, DEBUG };
 
 struct ServerConfig {
     std::string listenAddress = "127.0.0.1:9000";
@@ -33,8 +27,7 @@ struct ServerConfig {
 
 class TcpServer {
 public:
-    TcpServer(ServerConfig config,
-              std::unordered_set<std::string> allowedTokens = {});
+    TcpServer(ServerConfig config, std::unordered_set<std::string> tokens = {});
     ~TcpServer();
 
     TcpServer(const TcpServer&) = delete;
@@ -44,12 +37,12 @@ public:
 
 private:
     struct Worker {
+        int socket;
         std::thread thread;
-        std::shared_ptr<std::atomic<bool>> finished;
     };
 
     void acceptClient();
-    void serveClient(int socketFd);
+    void serveClient(int socket);
     void reapFinishedWorkers();
     void stopAndJoin() noexcept;
 
@@ -57,7 +50,7 @@ private:
     TaskManager manager_;
     CommandDispatcher dispatcher_;
     int listenSocket_ = -1;
-    std::mutex activeSocketsMutex_;
+    std::mutex socketsMutex_;
     std::set<int> activeSockets_;
     std::vector<Worker> workers_;
 };
